@@ -1,0 +1,246 @@
+// Prisma Schema - Property Management System
+// מותאם ל-SQLite עבור StackBlitz
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  email         String   @unique
+  password_hash String
+  full_name     String
+  phone         String?
+  role          String   // 'admin', 'tenant'
+  avatar_url    String?
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  // קשרים
+  managed_properties Property[]       @relation("Manager")
+  tenant_profile    Tenant?
+  assigned_requests ServiceRequest[] @relation("Assignee")
+  comments          ServiceRequestComment[]
+  notifications     Notification[]
+  uploaded_docs     Document[]
+  activity_logs     ActivityLog[]
+}
+
+model Property {
+  id                  Int      @id @default(autoincrement())
+  name                String   // שם הבניין
+  address             String
+  city                String
+  postal_code         String?
+  total_units         Int
+  property_manager_id Int?
+  notes               String?
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  // קשרים
+  manager User?  @relation("Manager", fields: [property_manager_id], references: [id])
+  units   Unit[]
+}
+
+model Unit {
+  id             Int      @id @default(autoincrement())
+  property_id    Int
+  unit_number    String   // מספר דירה
+  floor          Int?
+  bedrooms       Int?
+  bathrooms      Float?
+  square_meters  Float?
+  monthly_rent   Float?
+  status         String   @default("vacant") // 'occupied', 'vacant', 'maintenance'
+  notes          String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  // קשרים
+  property         Property         @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  leases           Lease[]
+  service_requests ServiceRequest[]
+
+  @@unique([property_id, unit_number])
+}
+
+model Tenant {
+  id                     Int      @id @default(autoincrement())
+  user_id                Int?     @unique
+  id_number              String?  @unique // תעודת זהות
+  date_of_birth          DateTime?
+  emergency_contact_name String?
+  emergency_contact_phone String?
+  employer               String?
+  monthly_income         Float?
+  notes                  String?
+  created_at             DateTime @default(now())
+  updated_at             DateTime @updatedAt
+
+  // קשרים
+  user             User?            @relation(fields: [user_id], references: [id])
+  leases           Lease[]
+  service_requests ServiceRequest[]
+}
+
+model Lease {
+  id             Int      @id @default(autoincrement())
+  unit_id        Int
+  tenant_id      Int
+  start_date     DateTime
+  end_date       DateTime
+  monthly_rent   Float
+  deposit_amount Float
+  payment_day    Int      @default(1)
+  status         String   @default("active") // 'active', 'expired', 'terminated'
+  contract_file_url String?
+  notes          String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  // קשרים
+  unit     Unit      @relation(fields: [unit_id], references: [id], onDelete: Cascade)
+  tenant   Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  payments Payment[]
+  deposits Deposit[]
+}
+
+model Payment {
+  id               Int      @id @default(autoincrement())
+  lease_id         Int
+  payment_date     DateTime
+  due_date         DateTime
+  amount           Float
+  payment_type     String   @default("rent") // 'rent', 'utilities', etc.
+  payment_method   String?  // 'cash', 'bank_transfer', etc.
+  reference_number String?
+  status           String   @default("pending") // 'pending', 'paid', 'overdue'
+  notes            String?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  lease Lease @relation(fields: [lease_id], references: [id], onDelete: Cascade)
+}
+
+model Deposit {
+  id             Int      @id @default(autoincrement())
+  lease_id       Int
+  amount         Float
+  received_date  DateTime
+  status         String   @default("held") // 'held', 'returned', etc.
+  return_date    DateTime?
+  return_amount  Float?
+  deductions     Float    @default(0)
+  deduction_reason String?
+  notes          String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  lease Lease @relation(fields: [lease_id], references: [id], onDelete: Cascade)
+}
+
+model ServiceRequest {
+  id            Int      @id @default(autoincrement())
+  unit_id       Int
+  tenant_id     Int
+  title         String
+  description   String
+  category      String?  // 'plumbing', 'electrical', etc.
+  priority      String   @default("medium") // 'low', 'medium', 'high', 'urgent'
+  status        String   @default("open") // 'open', 'in_progress', 'resolved'
+  assigned_to   Int?
+  reported_date DateTime @default(now())
+  resolved_date DateTime?
+  notes         String?
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  // קשרים
+  unit        Unit                       @relation(fields: [unit_id], references: [id], onDelete: Cascade)
+  tenant      Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  assignee    User?                      @relation("Assignee", fields: [assigned_to], references: [id])
+  attachments ServiceRequestAttachment[]
+  comments    ServiceRequestComment[]
+}
+
+model ServiceRequestAttachment {
+  id                 Int      @id @default(autoincrement())
+  service_request_id Int
+  file_url           String
+  file_type          String?  // 'image', 'video', etc.
+  uploaded_at        DateTime @default(now())
+
+  request ServiceRequest @relation(fields: [service_request_id], references: [id], onDelete: Cascade)
+}
+
+model ServiceRequestComment {
+  id                 Int      @id @default(autoincrement())
+  service_request_id Int
+  user_id            Int?
+  comment            String
+  is_internal        Boolean  @default(false)
+  created_at         DateTime @default(now())
+
+  request ServiceRequest @relation(fields: [service_request_id], references: [id], onDelete: Cascade)
+  author  User?          @relation(fields: [user_id], references: [id])
+}
+
+model Notification {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  type       String   // 'lease_expiry', 'payment_due', etc.
+  title      String
+  message    String
+  link       String?
+  is_read    Boolean  @default(false)
+  sent_via   String?  // 'email', 'sms'
+  sent_at    DateTime?
+  created_at DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model NotificationTemplate {
+  id                  Int      @id @default(autoincrement())
+  name                String
+  type                String
+  subject             String?
+  body_template       String
+  trigger_days_before Int?
+  is_active           Boolean  @default(true)
+  created_at          DateTime @default(now())
+}
+
+model Document {
+  id            Int      @id @default(autoincrement())
+  related_type  String   // 'lease', 'tenant', etc.
+  related_id    Int
+  document_type String?
+  file_name     String
+  file_url      String
+  file_size     Int?
+  uploaded_by   Int?
+  uploaded_at   DateTime @default(now())
+
+  uploader User? @relation(fields: [uploaded_by], references: [id])
+}
+
+model ActivityLog {
+  id          Int      @id @default(autoincrement())
+  user_id     Int?
+  action      String   // 'created_lease', etc.
+  entity_type String?
+  entity_id   Int?
+  details     String?  // SQLite handles JSON as String
+  ip_address  String?
+  created_at  DateTime @default(now())
+
+  user User? @relation(fields: [user_id], references: [id])
+}
